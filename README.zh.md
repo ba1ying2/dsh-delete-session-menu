@@ -1,10 +1,22 @@
-﻿# dsh-delete-session-menu
+# dsh-delete-session-menu
 
 [English](README.md) | 中文
 
-在 DSH 侧栏的会话菜单里加一条 **删除会话**：真正删掉持久化会话日志、从 Workspace 注册表移除记账，并让所有已连接客户端立刻丢掉这一行。
+在 DSH 侧栏的会话菜单里加一条 **删除会话**：把会话移入回收站、从 Workspace 注册表移除记账，并让所有已连接客户端立刻丢掉这一行；10 秒内可撤销。
 
 DSH 原生只能置顶 / 重命名 / 分叉 / 归档会话——会话日志按设计「只增不删」。这个插件补上删除。
+
+![侧栏菜单里的删除会话](docs/menu.png)
+
+## 0.2.0 新特性
+
+- **回收站**：删除不再是 `rm -rf`，会话目录移到 `<DSH_HOME>/sessions/.trash/<token>/`，同时写一份 manifest（含原路径与所属 Workspace）
+- **10 秒撤销**：确认框删除后变成「已删除 · 撤销」，点撤销会把目录搬回原处、并把会话重新挂回原 Workspace
+- **7 天保留**：宿主启动时清理超过 7 天的回收站目录
+- 设置项不变：`dsh.bundle.patch` 安装即挂载，无需手工改 `cordis.patch.yml`
+
+![删除后的撤销窗口](docs/confirm.png)
+
 
 ## 安装
 
