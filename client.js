@@ -1,17 +1,15 @@
 /**
- * dsh-session-delete — browser half.
+ * dsh-delete-session-menu — browser half.
  *
  * Contributes one `sidebar.workspaces.session.menu.item` row and the
- * `shell.overlay` confirmation dialog it raises. The row lives in the
- * per-conversation "…" menu next to pin / rename / fork / archive; the dialog
- * lives in the overlay slot because the menu — and the row that owns it —
- * unmounts as soon as it closes.
+ * `shell.overlay` confirmation dialog it raises. Deleting moves the session
+ * into the host's trash bucket, so the dialog turns into a short "undo" state
+ * for ten seconds before the page reloads; the host purges trash older than
+ * seven days on start-up.
  *
- * Confirming posts to the host half's `POST /session-delete/exec` through a
- * page-relative URL, so a GUI served under a reverse-proxy prefix keeps
- * working. A successful deletion reloads the page: the host has already
- * dropped the durable log and emitted `api-session/removed`, and the reload
- * clears the client's own session and projection caches for the id.
+ * The row lives in the per-conversation "…" menu next to pin / rename / fork /
+ * archive; the dialog lives in the overlay slot because the menu — and the row
+ * that owns it — unmounts as soon as it closes.
  */
 window.__ModuleLoader__.load({
   id: 'dsh-delete-session-menu',
@@ -25,9 +23,11 @@ window.__ModuleLoader__.load({
 
     const MENU_SLOT = 'sidebar.workspaces.session.menu.item'
     const OVERLAY_SLOT = 'shell.overlay'
-    const ROUTE = 'session-delete/exec'
+    const DELETE_ROUTE = 'session-delete/exec'
+    const RESTORE_ROUTE = 'session-delete/restore'
+    const UNDO_WINDOW_MS = 10000
 
-    // ---- copy: follow the workspace language, default to English ----
+    // ---- copy: follow the document language, default to English ----
     function currentLanguage() {
       try {
         const tag = document.documentElement.lang || navigator.language || 'en'
@@ -40,22 +40,36 @@ window.__ModuleLoader__.load({
       zh: {
         menu: '删除会话',
         title: '删除会话',
-        description: (name) => `“${name}”的对话记录会从本机永久删除，无法恢复。`,
-        note: '删除后，该会话将从侧栏消失；它占用的会话日志文件也会被移除。',
+        description: (name) => `“${name}”的对话记录会从本机删除，可在 10 秒内撤销。`,
+        note: '删除后该会话移入回收站，侧栏立即消失；回收站保留 7 天。',
         cancel: '取消',
         confirm: '删除',
         busy: '删除中…',
         close: '关闭',
+        doneTitle: '已删除',
+        doneNote: (name) => `“${name}”已移入回收站，可在 10 秒内撤销。`,
+        undo: '撤销',
+        finish: '完成',
+        undoing: '恢复中…',
+        undoFailed: '撤销失败',
+        seconds: (n) => `${n} 秒后自动刷新`,
       },
       en: {
         menu: 'Delete conversation',
         title: 'Delete conversation',
-        description: (name) => `“${name}” will be deleted from this machine permanently. This cannot be undone.`,
-        note: 'The conversation disappears from the sidebar, and its session log file is removed.',
+        description: (name) => `“${name}” will be deleted from this machine. You can undo for 10 seconds.`,
+        note: 'The conversation moves to the trash and leaves the sidebar immediately; the trash keeps it for 7 days.',
         cancel: 'Cancel',
         confirm: 'Delete',
         busy: 'Deleting…',
         close: 'Close',
+        doneTitle: 'Deleted',
+        doneNote: (name) => `“${name}” is in the trash. Undo is available for 10 seconds.`,
+        undo: 'Undo',
+        finish: 'Done',
+        undoing: 'Restoring…',
+        undoFailed: 'Undo failed',
+        seconds: (n) => `Refreshing in ${n}s`,
       },
     }
     const t = () => (currentLanguage().startsWith('zh') ? COPY.zh : COPY.en)
@@ -85,15 +99,15 @@ window.__ModuleLoader__.load({
       return React.useSyncExternalStore(subscribe, snapshot, snapshot)
     }
 
-    /** POST the deletion, resolving with the host's value or rejecting with its message. */
-    async function callDelete(sessionId) {
-      const url = new URL(ROUTE, document.baseURI)
+    /** POST a JSON call to the host half; resolves with its `value`. */
+    async function callHost(route, body) {
+      const url = new URL(route, document.baseURI)
       let response
       try {
         response = await fetch(url.href, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ sessionId }),
+          body: JSON.stringify(body),
         })
       } catch (error) {
         throw new Error(error instanceof Error ? error.message : String(error))
@@ -130,78 +144,126 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** The overlay entry: nothing while no confirmation is pending. */
+    /** The overlay entry: nothing while no request is pending. */
     function DeleteSessionDialog() {
       const request = usePending()
       if (request === null) return null
-      return React.createElement(DeleteConfirmForm, { request, key: request.sessionId })
+      return React.createElement(DeleteSessionForm, { request, key: request.sessionId })
     }
 
-    /** One request's dialog; in-flight and error state die with it. */
-    function DeleteConfirmForm(props) {
+    /** One request's dialog: confirm, then a ten-second undo window. */
+    function DeleteSessionForm(props) {
       const request = props.request
       const copy = t()
+      const [phase, setPhase] = React.useState('confirm')
+      const [trashToken, setTrashToken] = React.useState(null)
       const [busy, setBusy] = React.useState(false)
       const [error, setError] = React.useState(null)
+      const [remaining, setRemaining] = React.useState(Math.ceil(UNDO_WINDOW_MS / 1000))
+
+      // Countdown + automatic reload once the undo window closes.
+      React.useEffect(() => {
+        if (phase !== 'done') return undefined
+        const startedAt = Date.now()
+        const timer = setInterval(() => {
+          const left = Math.max(0, Math.ceil((UNDO_WINDOW_MS - (Date.now() - startedAt)) / 1000))
+          setRemaining(left)
+        }, 250)
+        const reload = setTimeout(() => {
+          window.location.reload()
+        }, UNDO_WINDOW_MS)
+        return () => {
+          clearInterval(timer)
+          clearTimeout(reload)
+        }
+      }, [phase])
+
       const close = () => {
         if (busy) return
-        settle()
+        if (phase === 'done') window.location.reload()
+        else settle()
       }
+
       const confirm = () => {
         if (busy) return
         setBusy(true)
         setError(null)
-        callDelete(request.sessionId)
-          .then(() => {
-            settle()
-            // The row is already gone host-side; reload re-reads the catalog
-            // and drops any client-side projection cache for the id.
-            setTimeout(() => {
-              window.location.reload()
-            }, 120)
+        callHost(DELETE_ROUTE, { sessionId: request.sessionId })
+          .then((value) => {
+            setBusy(false)
+            setTrashToken(value?.trashToken ?? null)
+            setPhase('done')
           })
           .catch((reason) => {
             setBusy(false)
             setError(reason instanceof Error ? reason.message : String(reason))
           })
       }
+
+      const undo = () => {
+        if (busy) return
+        if (trashToken === null) {
+          window.location.reload()
+          return
+        }
+        setBusy(true)
+        setError(null)
+        callHost(RESTORE_ROUTE, { token: trashToken })
+          .then(() => {
+            settle()
+            window.location.reload()
+          })
+          .catch((reason) => {
+            setBusy(false)
+            setError(`${copy.undoFailed}: ${reason instanceof Error ? reason.message : String(reason)}`)
+          })
+      }
+
       const name = request.displayTitle === undefined || request.displayTitle === ''
         ? request.sessionId
         : request.displayTitle
-      const footer = React.createElement(
-        React.Fragment,
-        null,
-        React.createElement(primitives.Button, { variant: 'outline', disabled: busy, onClick: close }, copy.cancel),
-        React.createElement(primitives.Button, { variant: 'primary', disabled: busy, onClick: confirm }, busy ? copy.busy : copy.confirm),
-      )
+
+      const footer = phase === 'done'
+        ? React.createElement(
+          React.Fragment,
+          null,
+          React.createElement(primitives.Button, { variant: 'outline', disabled: busy, onClick: close }, copy.finish),
+          React.createElement(primitives.Button, { variant: 'primary', disabled: busy, onClick: undo }, busy ? copy.undoing : copy.undo),
+        )
+        : React.createElement(
+          React.Fragment,
+          null,
+          React.createElement(primitives.Button, { variant: 'outline', disabled: busy, onClick: close }, copy.cancel),
+          React.createElement(primitives.Button, { variant: 'primary', disabled: busy, onClick: confirm }, busy ? copy.busy : copy.confirm),
+        )
+
+      const body = phase === 'done'
+        ? [
+          React.createElement('div', { key: 'done', style: { lineHeight: '20px' } }, copy.doneNote(name)),
+          React.createElement('div', { key: 'left', style: { marginTop: '6px', opacity: 0.7 } }, copy.seconds(remaining)),
+        ]
+        : [
+          React.createElement('div', { key: 'warn', style: { lineHeight: '20px' } }, copy.note),
+        ]
+      if (error !== null) {
+        body.push(React.createElement(
+          'div',
+          { key: 'error', role: 'alert', style: { marginTop: '8px', color: 'var(--dsw-alias-state-warning-primary, #d44)' } },
+          error,
+        ))
+      }
+
       return React.createElement(
         primitives.Modal,
         {
           open: true,
           onClose: close,
           closeLabel: copy.close,
-          title: copy.title,
-          description: copy.description(name),
+          title: phase === 'done' ? copy.doneTitle : copy.title,
+          description: phase === 'done' ? copy.doneNote(name) : copy.description(name),
           footer,
         },
-        [
-          React.createElement(
-            'div',
-            { key: 'warning', style: { lineHeight: '20px' } },
-            copy.note,
-          ),
-          error !== null
-            ? React.createElement(
-              'div',
-              {
-                key: 'error',
-                role: 'alert',
-                style: { marginTop: '8px', color: 'var(--dsw-alias-state-warning-primary, #d44)' },
-              },
-              error,
-            )
-            : null,
-        ],
+        body,
       )
     }
 
