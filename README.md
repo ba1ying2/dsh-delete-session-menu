@@ -1,10 +1,22 @@
-﻿# dsh-delete-session-menu
+# dsh-delete-session-menu
 
 English | [中文](README.zh.md)
 
-Adds **Delete conversation** to the DSH sidebar's per-conversation menu: it really deletes the durable session log, detaches the session from the workspace registry, and drops the row from every connected client.
+Adds **Delete conversation** to the DSH sidebar's per-conversation menu: the session moves to a trash bucket, the workspace registry forgets it, and every connected client drops the row — with a 10-second undo.
 
 DSH natively offers pin / rename / fork / archive only — session logs are append-only by design and "accumulate until removed externally". This plugin supplies the missing delete.
+
+![Delete conversation in the sidebar menu](docs/menu.png)
+
+## What's new in 0.2.0
+
+- **Trash, not `rm -rf`**: the session directory moves to `<DSH_HOME>/sessions/.trash/<token>/` together with a manifest holding the original path and owning workspaces.
+- **10-second undo**: after confirming, the dialog becomes "Deleted · Undo"; undo moves the directory back and re-attaches the session to its workspace.
+- **7-day retention**: expired trash buckets are purged when the host starts.
+- Unchanged: `dsh.bundle.patch` mounts the plugin on install; no manual `cordis.patch.yml` edits.
+
+![The undo window after deleting](docs/confirm.png)
+
 
 ## Install
 
