@@ -1,7 +1,7 @@
 {
   "name": "dsh-delete-session-menu",
-  "version": "0.1.1",
-  "description": "Delete a conversation from the DSH sidebar: removes the durable session log, detaches it from the workspace registry, and drops the row from every connected client.",
+  "version": "0.2.0",
+  "description": "Delete a conversation from the DSH sidebar with a 10-second undo: moves the session log to a 7-day trash, detaches the workspace registry, and drops the row from every connected client.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ba1ying2/dsh-delete-session-menu.git"
@@ -33,6 +33,7 @@
     "client.js",
     "cordis.patch.yml",
     "locale",
+    "docs",
     "icon.svg",
     "README.md",
     "README.zh.md",
