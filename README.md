@@ -17,6 +17,13 @@ DSH natively offers pin / rename / fork / archive only — session logs are appe
 
 ![The undo window after deleting](docs/confirm.png)
 
+## 0.2.2: DSH 0.3 support
+
+- `engines.dsh: ^0.3.0-rc.2`
+- Route admission follows the new host model: DSH 0.3 authorizes requests in the web server before the handler and passes the admitted `peer` as the third argument; `ctx.connection.requestRejection()` was removed in 0.3.
+- One build serves both lines: 0.2.x falls back to the old `requestRejection` check.
+- Nothing else changed: trash, 10-second undo, workspace re-attach.
+
 
 ## Install
 
