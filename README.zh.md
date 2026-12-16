@@ -17,6 +17,13 @@ DSH 原生只能置顶 / 重命名 / 分叉 / 归档会话——会话日志按�
 
 ![删除后的撤销窗口](docs/confirm.png)
 
+## 0.2.2：适配 DSH 0.3
+
+- 声明 `engines.dsh: ^0.3.0-rc.2`
+- 路由准入改为宿主新版模型：0.3 的 web 服务器在进入 handler 前完成鉴权并把 `peer` 作为第三个参数传入；旧版 `ctx.connection.requestRejection()` 在 0.3 已移除
+- 同一份代码同时兼容 0.2.x（自动回退到旧的 `requestRejection` 检查）
+- 其余不变：回收站、10 秒撤销、Workspace 重新挂载
+
 
 ## 安装
 
